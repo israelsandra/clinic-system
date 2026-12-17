@@ -1,16 +1,59 @@
-# React + Vite
+# CareFlow Clinic
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+CareFlow is a mobile-friendly clinic management app built with React, Tailwind CSS, and Supabase. Patient and staff actions use Supabase Auth and the clinic database; row-level security limits access to records by patient ownership and staff role.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install dependencies with `npm install`.
+2. Set the following in `.env.local`:
 
-## React Compiler
+   ```text
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+3. Link the Supabase project and apply the schema migrations:
 
-## Expanding the ESLint configuration
+   ```powershell
+   npx supabase login
+   npx supabase link --project-ref your-project-ref
+   npx supabase db push --remote
+   ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+4. Start the frontend with `npm run dev`.
+
+Never put a Supabase `service_role` or secret key in this frontend.
+
+## Clinic administrator and staff accounts
+
+After the migrations are applied, create the first clinic administrator from the Supabase SQL Editor. Replace the email with the address of an existing Supabase Auth user:
+
+```sql
+insert into public.profiles (user_id, role)
+select id, 'clinic_admin'
+from auth.users
+where lower(email) = lower('admin@example.com')
+on conflict (user_id) do update
+set role = excluded.role;
+```
+
+Deploy the authenticated staff-management function:
+
+```powershell
+npx supabase functions deploy manage-staff
+```
+
+Keep JWT verification enabled. Then sign in with the administrator account, open **Clinic admin**, and invite or assign patient, doctor, receptionist, and additional clinic-admin roles. Doctor accounts require a specialization. Invitations are delivered through Supabase Auth; users set their password from the email link. Role assignment and Auth user administration run in the Edge Function and never expose the service key to the browser. The database prevents removal of the last clinic administrator.
+
+In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed frontend and add that origin plus `http://localhost:5173` and `http://127.0.0.1:5173` to the Redirect URLs allowlist. Staff invitations use the configured Site URL, not the browser origin used by the administrator.
+
+Patients can register from the sign-in page. New patient accounts receive a patient profile; patients can book, view, reschedule, and cancel eligible future appointments from their dashboard.
+
+## Connected workflows
+
+- Patient sign-up/sign-in, doctor directory, appointment booking, and pay-at-clinic payment records.
+- Reception appointment list, walk-in/emergency registration, check-in, and live queue refresh.
+- Doctor-assigned appointments and consultation/prescription save.
+- Reception payment list, settlement status, and printable receipts.
+
+Scheduled doctor availability, daily capacity limits, the 15-minute auto-release rule, and Paystack checkout are not enabled yet. Online payment should only be enabled with a server-side payment verification flow.
