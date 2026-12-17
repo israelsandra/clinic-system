@@ -87,6 +87,7 @@ input, select, textarea { width: 100%; border: 1px solid #e1e6ee; border-radius:
 .staff-inactive { position: absolute; top: 4px; left: 18px; color: #a64038; font-size: 8px; }
 .auth-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 20%, #edf8f4, transparent 42%), #f4f7fb; }
 .auth-card { width: min(440px, 100%); padding: 34px; border: 1px solid #e8edf3; border-radius: 16px; background: #fff; box-shadow: 0 18px 55px rgba(18, 40, 75, .08); }
+.auth-card > .secondary-button.full { margin-top: 16px; }
 .auth-brand { display: flex; align-items: center; gap: 9px; margin-bottom: 28px; color: #15233b; font-size: 20px; font-weight: 800; }.auth-brand > span:last-child span { color: #1a9d78; }
 .auth-card h1 { margin: 0 0 8px; font-size: 23px; letter-spacing: -.5px; }.auth-subtitle { margin: 0 0 22px; color: #7d8798; font-size: 12px; }
 .auth-form { display: flex; flex-direction: column; gap: 13px; }.auth-form label { display: flex; flex-direction: column; gap: 6px; color: #69758a; font-size: 10px; font-weight: 700; }.auth-form input { height: 42px; padding: 0 11px; }.auth-form .field-row { gap: 9px; }

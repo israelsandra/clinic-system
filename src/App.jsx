@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '../lib/client'
 import AuthPanel from './AuthPanel'
+import InviteAcceptance from './InviteAcceptance'
 import './App.css'
 
 const clinics = [
@@ -78,8 +79,17 @@ function isAppointmentLate(appointment) {
   return Date.now() > new Date(appointment.starts_at).getTime() + 30 * 60 * 1000
 }
 
+function isInviteCallback() {
+  const url = new URL(window.location.href)
+  const hash = new URLSearchParams(url.hash.slice(1))
+  return url.pathname.replace(/\/+$/, '') === '/accept-invite'
+    || hash.get('type') === 'invite'
+    || url.searchParams.has('code')
+}
+
 function App() {
   const supabase = useMemo(() => createClient(), [])
+  const [inviteCallback] = useState(isInviteCallback)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [profile, setProfile] = useState(null)
@@ -199,6 +209,7 @@ function App() {
   }
 
   if (authLoading) return <div className="app-loading">Loading your secure clinic session…</div>
+  if (inviteCallback) return <InviteAcceptance supabase={supabase} session={session} />
   if (!session) return <AuthPanel supabase={supabase} />
   if (profileOwnerId !== session.user.id && !profileError) return <div className="app-loading">Loading your clinic profile…</div>
   if (profileError) {

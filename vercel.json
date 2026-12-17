@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/accept-invite",
+      "destination": "/"
+    }
+  ]
+}

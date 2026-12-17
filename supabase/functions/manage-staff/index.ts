@@ -114,8 +114,23 @@ const authenticatedHandler = withSupabase({ auth: "user" }, async (request, ctx)
       return jsonResponse({ error: "A specialization is required for doctor accounts." }, 400)
     }
 
+    const requestOrigin = request.headers.get("origin")
+    let redirectTo: string | undefined
+    if (requestOrigin) {
+      try {
+        const origin = new URL(requestOrigin)
+        const isLocalHost = ["localhost", "127.0.0.1", "::1"].includes(origin.hostname)
+        if (origin.protocol === "https:" && !isLocalHost) {
+          redirectTo = new URL("/accept-invite", origin).toString()
+        }
+      } catch {
+        return jsonResponse({ error: "The app origin is not a valid URL." }, 400)
+      }
+    }
+
     const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
       data: { first_name: firstName, last_name: lastName, phone },
+      ...(redirectTo ? { redirectTo } : {}),
     })
     if (inviteError) return jsonResponse({ error: inviteError.message }, 409)
     if (!invited.user) return jsonResponse({ error: "Supabase did not return the invited user." }, 502)
