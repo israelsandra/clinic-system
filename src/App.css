@@ -80,7 +80,8 @@ input, select, textarea { width: 100%; border: 1px solid #e1e6ee; border-radius:
 .staff-create-form label, .staff-role-form label { display: flex; flex-direction: column; gap: 6px; color: #69758a; font-size: 10px; font-weight: 700; }
 .staff-create-form input, .staff-create-form select, .staff-role-form input, .staff-role-form select { height: 38px; padding: 0 9px; font-size: 10px; }
 .staff-create-form > button { align-self: end; width: fit-content; }
-.staff-pagination { display: flex; align-items: center; gap: 7px; color: #8993a4; font-size: 10px; }.staff-pagination button:disabled { opacity: .45; cursor: default; }
+.staff-pagination { display: flex; align-items: center; gap: 7px; color: #8993a4; font-size: 10px; }.staff-pagination button:disabled { opacity: .45; cursor: default; }.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .staff-row { position: relative; display: grid; grid-template-columns: minmax(180px, .75fr) 1.8fr; align-items: center; gap: 18px; padding: 14px 18px; border-bottom: 1px solid #f0f2f5; }
 .staff-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }.staff-identity strong, .staff-identity small { display: block; overflow-wrap: anywhere; }.staff-identity strong { font-size: 11px; }.staff-identity small { margin-top: 4px; color: #8993a4; font-size: 9px; }
 .staff-role-form { display: grid; grid-template-columns: repeat(3, minmax(100px, 1fr)); align-items: end; gap: 8px; }.staff-role-form button { min-height: 34px; }

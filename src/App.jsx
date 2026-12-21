@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity, Ambulance, CalendarDays, Check, CircleDollarSign, Clock3,
   FileText, HeartPulse, LayoutDashboard, LogOut,
-  ChevronLeft, ChevronRight, Menu, Plus, ReceiptText, Search, ShieldCheck,
+  ChevronLeft, ChevronRight, Menu, Plus, ReceiptText, RefreshCw, Search, ShieldCheck,
   Stethoscope, Users, X,
 } from 'lucide-react'
 import { createClient } from '../lib/client'
@@ -730,9 +730,10 @@ function ClinicAdminDashboard({ supabase }) {
       </section>
 
       <section className="card staff-table-card">
-        <div className="card-header"><div><h2>Clinic accounts</h2><p>Assign roles and doctor specializations</p></div>
+        <div className="card-header"><div><h2>Clinic accounts</h2><p>Accounts come from Supabase Auth; users without a profile appear as unassigned.</p></div>
           <div className="staff-pagination">
             <span>Page {page}</span>
+            <button className="receipt-button" aria-label="Refresh clinic accounts" title="Refresh clinic accounts" disabled={loading} onClick={() => loadUsers(page)}><RefreshCw size={15} className={loading ? 'spinning' : ''} /></button>
             <button className="receipt-button" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => loadUsers(page - 1)}><ChevronLeft size={16} /></button>
             <button className="receipt-button" aria-label="Next page" disabled={loading || !nextPage} onClick={() => loadUsers(nextPage)}><ChevronRight size={16} /></button>
           </div>

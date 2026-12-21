@@ -45,6 +45,8 @@ npx supabase functions deploy manage-staff
 
 Keep JWT verification enabled. Then sign in with the administrator account, open **Clinic admin**, and invite or assign patient, doctor, receptionist, and additional clinic-admin roles. Doctor accounts require a specialization. Invitations open the app's `/accept-invite` page, where users choose their own password before continuing to their role dashboard. Role assignment and Auth user administration run in the Edge Function and never expose the service key to the browser. The database prevents removal of the last clinic administrator.
 
+The clinic account list reads from Supabase Auth and shows users without a `profiles` row as `unassigned`, so clearing application tables or role assignments alone does not remove Auth accounts. Use the list's refresh button after making changes in the Supabase Dashboard.
+
 In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed frontend and allow the deployed app's `/accept-invite` URL, plus `http://localhost:5173` and `http://127.0.0.1:5173` for development. Staff invitations initiated from a deployed app use its HTTPS origin; invitations initiated locally fall back to the configured Site URL.
 
 Patients can register from the sign-in page. New patient accounts receive a patient profile; patients can book, view, reschedule, and cancel eligible future appointments from their dashboard.
