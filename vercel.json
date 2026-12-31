@@ -3,6 +3,10 @@
     {
       "source": "/accept-invite",
       "destination": "/"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/"
     }
   ]
 }

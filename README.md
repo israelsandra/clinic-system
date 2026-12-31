@@ -47,7 +47,7 @@ Keep JWT verification enabled. Then sign in with the administrator account, open
 
 The clinic account list reads from Supabase Auth and shows users without a `profiles` row as `unassigned`, so clearing application tables or role assignments alone does not remove Auth accounts. Use the list's refresh button after making changes in the Supabase Dashboard.
 
-In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed frontend and allow the deployed app's `/accept-invite` URL, plus `http://localhost:5173` and `http://127.0.0.1:5173` for development. Staff invitations initiated from a deployed app use its HTTPS origin; invitations initiated locally fall back to the configured Site URL.
+In Supabase **Authentication → URL Configuration**, set the Site URL to the deployed frontend and allow the deployed app's `/accept-invite` and `/reset-password` URLs, plus `http://localhost:5173`, `http://127.0.0.1:5173`, and both local `/reset-password` URLs for development. Staff invitations initiated from a deployed app use its HTTPS origin; invitations initiated locally fall back to the configured Site URL. Users can request a password reset from the sign-in page and set a new password on `/reset-password`.
 
 Patients can register from the sign-in page. New patient accounts receive a patient profile; patients can book, view, reschedule, and cancel eligible future appointments from their dashboard.
 

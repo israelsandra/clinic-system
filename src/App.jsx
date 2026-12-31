@@ -8,6 +8,7 @@ import {
 import { createClient } from '../lib/client'
 import AuthPanel from './AuthPanel'
 import InviteAcceptance from './InviteAcceptance'
+import PasswordRecovery from './PasswordRecovery'
 import './App.css'
 
 const clinics = [
@@ -84,12 +85,21 @@ function isInviteCallback() {
   const hash = new URLSearchParams(url.hash.slice(1))
   return url.pathname.replace(/\/+$/, '') === '/accept-invite'
     || hash.get('type') === 'invite'
-    || url.searchParams.has('code')
+    || (url.searchParams.has('code') && url.pathname.replace(/\/+$/, '') !== '/reset-password')
+}
+
+function isPasswordRecoveryCallback() {
+  const url = new URL(window.location.href)
+  const hash = new URLSearchParams(url.hash.slice(1))
+  return url.pathname.replace(/\/+$/, '') === '/reset-password'
+    || hash.get('type') === 'recovery'
+    || url.searchParams.get('type') === 'recovery'
 }
 
 function App() {
   const supabase = useMemo(() => createClient(), [])
   const [inviteCallback] = useState(isInviteCallback)
+  const [passwordRecoveryCallback] = useState(isPasswordRecoveryCallback)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [profile, setProfile] = useState(null)
@@ -209,6 +219,7 @@ function App() {
   }
 
   if (authLoading) return <div className="app-loading">Loading your secure clinic session…</div>
+  if (passwordRecoveryCallback) return <PasswordRecovery supabase={supabase} session={session} />
   if (inviteCallback) return <InviteAcceptance supabase={supabase} session={session} />
   if (!session) return <AuthPanel supabase={supabase} />
   if (profileOwnerId !== session.user.id && !profileError) return <div className="app-loading">Loading your clinic profile…</div>
