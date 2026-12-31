@@ -24,19 +24,28 @@ export default function InviteAcceptance({ supabase, session }) {
     }
 
     setIsSubmitting(true)
-    const { error } = await supabase.auth.updateUser({ password })
-    if (error) setErrorMessage(error.message)
-    else setCompleted(true)
-    setIsSubmitting(false)
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) setErrorMessage(error.message)
+      else setCompleted(true)
+    } catch (error) {
+      setErrorMessage(error.message || 'Could not save your password. Please try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
-  function continueToClinic() {
-    const url = new URL(window.location.href)
-    url.pathname = '/'
-    url.search = ''
-    url.hash = ''
-    window.history.replaceState({}, '', url)
-    window.location.reload()
+  async function continueToSignIn() {
+    setIsSubmitting(true)
+    setErrorMessage('')
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) throw error
+      window.location.assign(new URL('/', window.location.origin).toString())
+    } catch (error) {
+      setErrorMessage(error.message || 'Your password was saved, but we could not return you to sign in.')
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -47,8 +56,9 @@ export default function InviteAcceptance({ supabase, session }) {
         {completed ? (
           <>
             <h1>Password created</h1>
-            <p className="auth-subtitle">Your invitation is accepted. You can now continue to your clinic dashboard.</p>
-            <button className="primary-button full" onClick={continueToClinic}>Continue to clinic</button>
+            <p className="auth-subtitle">Your invitation is accepted. Sign in with your new password to continue to doctor onboarding.</p>
+            {errorMessage && <p className="auth-message error" role="alert">{errorMessage}</p>}
+            <button className="primary-button full" disabled={isSubmitting} onClick={continueToSignIn}>{isSubmitting ? 'Signing out…' : 'Continue to sign in'}</button>
           </>
         ) : (
           <>

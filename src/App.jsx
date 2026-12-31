@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity, Ambulance, CalendarDays, Check, CircleDollarSign, Clock3,
-  FileText, HeartPulse, LayoutDashboard, LogOut,
+  HeartPulse, LayoutDashboard, LogOut,
   ChevronLeft, ChevronRight, Menu, Plus, ReceiptText, RefreshCw, Search, ShieldCheck,
   Stethoscope, Users, X,
 } from 'lucide-react'
 import { createClient } from '../lib/client'
 import AuthPanel from './AuthPanel'
+import DoctorDashboard from './DoctorDashboard'
+import DoctorOnboarding from './DoctorOnboarding'
 import InviteAcceptance from './InviteAcceptance'
 import PasswordRecovery from './PasswordRecovery'
 import './App.css'
@@ -16,7 +18,6 @@ const clinics = [
   { name: 'Evercare Hospital', area: 'Lekki' },
   { name: 'Lagos Island Maternity', area: 'Lagos Island' },
 ]
-const timeSlots = ['08:30 AM', '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM', '12:00 PM']
 const consultationFee = 15000
 
 function nigeriaDate(date = new Date()) {
@@ -68,14 +69,6 @@ async function functionErrorMessage(error) {
   return error?.message || 'Edge Function request failed.'
 }
 
-function toNigeriaTimestamp(day, time) {
-  const [clock, period] = time.split(' ')
-  let [hour, minute] = clock.split(':').map(Number)
-  if (period === 'PM' && hour !== 12) hour += 12
-  if (period === 'AM' && hour === 12) hour = 0
-  return new Date(`${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+01:00`).toISOString()
-}
-
 function isAppointmentLate(appointment) {
   return Date.now() > new Date(appointment.starts_at).getTime() + 30 * 60 * 1000
 }
@@ -104,6 +97,7 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true)
   const [profile, setProfile] = useState(null)
   const [patient, setPatient] = useState(null)
+  const [doctorRecord, setDoctorRecord] = useState(null)
   const [profileOwnerId, setProfileOwnerId] = useState(null)
   const [profileError, setProfileError] = useState('')
   const [retryProfile, setRetryProfile] = useState(0)
@@ -193,9 +187,18 @@ function App() {
         }
       }
 
+      let currentDoctor = null
+      if (currentProfile.role === 'doctor') {
+        const { data: doctors, error: doctorError } = await supabase.rpc('get_own_doctor_profile')
+        if (doctorError) throw doctorError
+        currentDoctor = doctors?.[0] || null
+        if (!currentDoctor) throw new Error('Your doctor profile was not found. Contact your clinic administrator.')
+      }
+
       if (active) {
         setProfile(currentProfile)
         setPatient(currentPatient)
+        setDoctorRecord(currentDoctor)
         setProfileOwnerId(user.id)
         setView(
           currentProfile.role === 'receptionist' ? 'reception'
@@ -238,10 +241,22 @@ function App() {
   const authUser = session.user
   const metadata = authUser.user_metadata || {}
   const staffName = [metadata.first_name, metadata.last_name].filter(Boolean).join(' ')
-  const name = displayName(patient) !== 'Patient' ? displayName(patient) : staffName || authUser.email
-  const isReception = profile.role === 'receptionist'
   const isDoctor = profile.role === 'doctor'
+  const name = isDoctor && doctorRecord
+    ? displayName(doctorRecord)
+    : displayName(patient) !== 'Patient' ? displayName(patient) : staffName || authUser.email
+  const isReception = profile.role === 'receptionist'
   const isClinicAdmin = profile.role === 'clinic_admin'
+  if (isDoctor && !doctorRecord?.onboarded_at) {
+    return (
+      <DoctorOnboarding
+        supabase={supabase}
+        user={authUser}
+        doctor={doctorRecord}
+        onComplete={setDoctorRecord}
+      />
+    )
+  }
   const homeView = isReception ? 'reception' : isDoctor ? 'doctor' : isClinicAdmin ? 'admin' : 'patient-dashboard'
 
   return (
@@ -280,7 +295,7 @@ function App() {
         {view === 'admin' && isClinicAdmin && <ClinicAdminDashboard supabase={supabase} />}
         {view === 'patient-dashboard' && patient && <PatientAppointments supabase={supabase} patient={patient} setView={setView} />}
         {view === 'patient' && patient && <PatientBooking supabase={supabase} patient={patient} />}
-        {view === 'doctor' && isDoctor && <DoctorDashboard supabase={supabase} name={name} />}
+        {view === 'doctor' && isDoctor && <DoctorDashboard supabase={supabase} user={authUser} name={name} />}
         {view === 'payments' && isReception && <Payments supabase={supabase} />}
       </main>
     </div>
@@ -472,6 +487,7 @@ function PatientAppointments({ supabase, patient, setView }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [reschedule, setReschedule] = useState(null)
+  const [rescheduleSlots, setRescheduleSlots] = useState([])
   const [now, setNow] = useState(null)
 
   const refresh = useCallback(async () => {
@@ -519,6 +535,33 @@ function PatientAppointments({ supabase, patient, setView }) {
     return () => { active = false }
   }, [refresh])
 
+  useEffect(() => {
+    let active = true
+    async function loadAvailableSlots() {
+      setRescheduleSlots([])
+      if (!reschedule?.doctorId || !reschedule.date || !reschedule.clinicName) return
+      const dayStart = new Date(`${reschedule.date}T00:00:00+01:00`)
+      const dayEnd = new Date(dayStart.getTime() + 86400000)
+      const { data, error: slotsError } = await supabase.from('doctor_availability_slots')
+        .select('id, starts_at, ends_at, clinic_name')
+        .eq('doctor_id', Number(reschedule.doctorId))
+        .eq('clinic_name', reschedule.clinicName)
+        .gte('starts_at', dayStart.toISOString())
+        .lt('starts_at', dayEnd.toISOString())
+        .order('starts_at')
+      if (!active) return
+      if (slotsError) setError(slotsError.message)
+      else {
+        setRescheduleSlots(data || [])
+        setReschedule(current => current ? { ...current, slotId: data?.length ? String(data[0].id) : '' } : current)
+      }
+    }
+    loadAvailableSlots().catch(slotsError => {
+      if (active) setError(slotsError.message || 'Could not load available appointment times.')
+    })
+    return () => { active = false }
+  }, [reschedule?.clinicName, reschedule?.date, reschedule?.doctorId, supabase])
+
   async function cancelAppointment(appointment) {
     setSavingId(appointment.id)
     setError('')
@@ -543,9 +586,18 @@ function PatientAppointments({ supabase, patient, setView }) {
     setSavingId(reschedule.appointment.id)
     setError('')
     setNotice('')
+    const nextSlot = rescheduleSlots.find(item => String(item.id) === reschedule.slotId)
+    if (!nextSlot) {
+      setError('Choose an available appointment time before saving.')
+      setSavingId(null)
+      return
+    }
     const { data, error: updateError } = await supabase.from('appointments')
       .update({
-        starts_at: toNigeriaTimestamp(reschedule.date, reschedule.time),
+        availability_slot_id: nextSlot.id,
+        starts_at: nextSlot.starts_at,
+        ends_at: nextSlot.ends_at,
+        clinic_name: nextSlot.clinic_name,
         doctor_id: Number(reschedule.doctorId),
       })
       .eq('id', reschedule.appointment.id)
@@ -603,9 +655,10 @@ function PatientAppointments({ supabase, patient, setView }) {
                     setReschedule({
                       appointment,
                       date: nigeriaDate(new Date(appointment.starts_at)),
-                      time: timeSlots.find(slot => slot.toLowerCase() === formatTime(appointment.starts_at).toLowerCase()) || timeSlots[2],
                       doctorId: doctors.some(item => String(item.id) === String(appointment.doctor_id))
                         ? String(appointment.doctor_id) : String(doctors[0]?.id || ''),
+                      clinicName: appointment.clinic_name,
+                      slotId: '',
                     })
                   }}>Reschedule</button>
                   <button className="cancel-appointment-button" disabled={savingId === appointment.id} onClick={() => cancelAppointment(appointment)}>
@@ -624,11 +677,16 @@ function PatientAppointments({ supabase, patient, setView }) {
               {doctors.map(doctor => <option key={doctor.id} value={doctor.id}>{`Dr. ${displayName(doctor)}${doctor.specialization ? ` · ${doctor.specialization}` : ''}`}</option>)}
             </select></label>
             <label>Appointment date<input type="date" min={nigeriaDate()} value={reschedule.date} onChange={event => setReschedule(current => ({ ...current, date: event.target.value }))} required /></label>
-            <label>Time slot<select value={reschedule.time} onChange={event => setReschedule(current => ({ ...current, time: event.target.value }))}>
-              {timeSlots.map(slot => <option key={slot}>{slot}</option>)}
+            <label>Clinic<select value={reschedule.clinicName} onChange={event => setReschedule(current => ({ ...current, clinicName: event.target.value }))}>
+              {clinics.map(item => <option key={item.name}>{item.name}</option>)}
             </select></label>
+            <label>Available time<select value={reschedule.slotId} onChange={event => setReschedule(current => ({ ...current, slotId: event.target.value }))} required>
+              <option value="">Select a time</option>
+              {rescheduleSlots.map(slot => <option key={slot.id} value={slot.id}>{formatTime(slot.starts_at)}</option>)}
+            </select></label>
+            {!rescheduleSlots.length && <p className="empty-state">No open appointment times are published for this doctor, clinic, and date.</p>}
             {!doctors.length && <p className="empty-state">No active doctors are available for rescheduling.</p>}
-            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setReschedule(null)}>Keep current booking</button><button className="primary-button" disabled={savingId === reschedule.appointment.id || !doctors.length}>{savingId === reschedule.appointment.id ? 'Saving…' : 'Save new time'}</button></div>
+            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setReschedule(null)}>Keep current booking</button><button className="primary-button" disabled={savingId === reschedule.appointment.id || !doctors.length || !rescheduleSlots.length}>{savingId === reschedule.appointment.id ? 'Saving…' : 'Save new time'}</button></div>
           </form>
         </Modal>
       )}
@@ -781,7 +839,9 @@ function PatientBooking({ supabase, patient }) {
   const [department, setDepartment] = useState('General Medicine')
   const [doctorId, setDoctorId] = useState('')
   const [date, setDate] = useState(nigeriaDate())
-  const [slot, setSlot] = useState(timeSlots[2])
+  const [availabilitySlots, setAvailabilitySlots] = useState([])
+  const [slotId, setSlotId] = useState('')
+  const [availabilityLoading, setAvailabilityLoading] = useState(false)
   const [doctors, setDoctors] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -810,23 +870,62 @@ function PatientBooking({ supabase, patient }) {
   }, [supabase])
 
   const selectedDoctor = doctors.find(doctor => String(doctor.id) === doctorId)
+  const selectedSlot = availabilitySlots.find(item => String(item.id) === slotId)
+
+  useEffect(() => {
+    let active = true
+    async function loadAvailability() {
+      setAvailabilityLoading(true)
+      setAvailabilitySlots([])
+      setSlotId('')
+      if (!doctorId || !date) {
+        setAvailabilityLoading(false)
+        return
+      }
+
+      const dayStart = new Date(`${date}T00:00:00+01:00`)
+      const dayEnd = new Date(dayStart.getTime() + 86400000)
+      const { data, error: slotsError } = await supabase.from('doctor_availability_slots')
+        .select('id, doctor_id, starts_at, ends_at, clinic_name')
+        .eq('doctor_id', Number(doctorId))
+        .eq('clinic_name', clinic)
+        .gte('starts_at', dayStart.toISOString())
+        .lt('starts_at', dayEnd.toISOString())
+        .order('starts_at')
+      if (!active) return
+      if (slotsError) setError(slotsError.message)
+      else {
+        setAvailabilitySlots(data || [])
+        setSlotId(data?.length ? String(data[0].id) : '')
+      }
+      setAvailabilityLoading(false)
+    }
+    loadAvailability().catch(slotsError => {
+      if (!active) return
+      setError(slotsError.message || 'Could not load appointment times.')
+      setAvailabilityLoading(false)
+    })
+    return () => { active = false }
+  }, [clinic, date, doctorId, supabase])
 
   async function createAppointment(event) {
     event.preventDefault()
-    if (!selectedDoctor) return
+    if (!selectedDoctor || !selectedSlot) return
     setSaving(true)
     setError('')
     const { data: appointment, error: appointmentError } = await supabase.from('appointments')
       .insert({
         patient_id: patient.id,
         doctor_id: selectedDoctor.id,
-        starts_at: toNigeriaTimestamp(date, slot),
+        availability_slot_id: selectedSlot.id,
+        starts_at: selectedSlot.starts_at,
+        ends_at: selectedSlot.ends_at,
         status: 'scheduled',
         clinic_name: clinic,
         department,
         fee_amount: consultationFee,
       })
-      .select('id, token, starts_at, doctor_id')
+      .select('id, token, starts_at, doctor_id, availability_slot_id')
       .single()
 
     if (appointmentError) {
@@ -907,8 +1006,9 @@ function PatientBooking({ supabase, patient }) {
           <div className="form-section"><span className="step">3</span><div><h3>Date & time</h3><p>Select your preferred slot</p></div></div>
           <label className="date-input-label">Appointment date<input type="date" min={nigeriaDate()} value={date} onChange={event => setDate(event.target.value)} required /></label>
           <div className="slots">
-            {timeSlots.map(time => <button type="button" key={time} className={slot === time ? 'selected' : ''} onClick={() => setSlot(time)}>{time}</button>)}
+            {availabilitySlots.map(item => <button type="button" key={item.id} className={slotId === String(item.id) ? 'selected' : ''} onClick={() => setSlotId(String(item.id))}>{formatTime(item.starts_at)}</button>)}
           </div>
+          {!availabilitySlots.length && <p className="empty-state">This doctor has no available appointments at this clinic and time. Choose another date, doctor, or clinic.</p>}
         </div>
 
         <aside className="booking-summary card">
@@ -917,122 +1017,14 @@ function PatientBooking({ supabase, patient }) {
           <dl>
             <div><dt>Clinic</dt><dd>{clinic}</dd></div>
             <div><dt>Date</dt><dd>{date ? formatDate(`${date}T12:00:00+01:00`) : 'Choose a date'}</dd></div>
-            <div><dt>Time</dt><dd>{slot}</dd></div>
+            <div><dt>Time</dt><dd>{selectedSlot ? formatTime(selectedSlot.starts_at) : 'Choose an available slot'}</dd></div>
             <div><dt>Department</dt><dd>{department}</dd></div>
           </dl>
           <div className="summary-total"><span>Consultation fee</span><strong>{formatNaira(consultationFee)}</strong></div>
-          <button className="primary-button full" disabled={saving || loading || !selectedDoctor}>{saving ? 'Saving booking…' : 'Confirm · pay at clinic'}</button>
+          <button className="primary-button full" disabled={saving || loading || availabilityLoading || !selectedDoctor || !selectedSlot}>{saving ? 'Saving booking…' : 'Confirm · pay at clinic'}</button>
           <p className="payment-note">Paystack checkout is not enabled yet. No online payment will be attempted.</p>
         </aside>
       </form>
-    </div>
-  )
-}
-
-function DoctorDashboard({ supabase, name }) {
-  const [appointments, setAppointments] = useState([])
-  const [selectedId, setSelectedId] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [consultationOpen, setConsultationOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-
-  const refresh = useCallback(async () => {
-    const { data, error: queryError } = await supabase.from('appointments')
-      .select('id, token, starts_at, status, diagnosis, prescription, follow_up_at, patients(first_name,last_name)')
-      .order('starts_at', { ascending: true })
-      .limit(50)
-    if (queryError) throw queryError
-    setAppointments(data || [])
-    setSelectedId(current => current || data?.[0]?.id || null)
-    setError('')
-  }, [supabase])
-
-  useEffect(() => {
-    let active = true
-    async function load() {
-      try {
-        await refresh()
-      } catch (queryError) {
-        if (active) setError(queryError.message)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    load()
-    return () => { active = false }
-  }, [refresh])
-
-  const selected = appointments.find(appointment => appointment.id === selectedId)
-
-  async function saveConsultation(event) {
-    event.preventDefault()
-    if (!selected) return
-    const form = new FormData(event.currentTarget)
-    setSaving(true)
-    setError('')
-    const followUpDate = String(form.get('follow_up_at') || '')
-    const { error: saveError } = await supabase.rpc('save_consultation', {
-      target_appointment_id: selected.id,
-      diagnosis_text: String(form.get('diagnosis') || '').trim(),
-      prescription_text: String(form.get('prescription') || '').trim(),
-      follow_up_timestamp: followUpDate ? new Date(`${followUpDate}T09:00:00+01:00`).toISOString() : null,
-    })
-    if (saveError) {
-      setError(saveError.message)
-      setSaving(false)
-      return
-    }
-    setConsultationOpen(false)
-    await refresh().catch(queryError => setError(queryError.message))
-    setSaving(false)
-  }
-
-  return (
-    <div className="content">
-      <div className="page-heading"><div><p className="eyebrow">Doctor portal</p><h1>{name}</h1></div>{selected && <button className="primary-button" onClick={() => setConsultationOpen(true)}><FileText size={17} /> Consultation</button>}</div>
-      {error && <p className="inline-error" role="alert">{error}</p>}
-      <section className="doctor-grid">
-        <div className="card calendar-card">
-          <div className="card-header"><div><h2>Appointments</h2><p>Assigned patients from Supabase</p></div><span className="live-dot"><i /> Synced</span></div>
-          {loading && <p className="empty-state">Loading your appointments…</p>}
-          {!loading && appointments.length === 0 && <p className="empty-state">No appointments have been assigned to your doctor account.</p>}
-          {appointments.map(appointment => {
-            const patientRecord = relation(appointment, 'patients')
-            return (
-              <button className={`doctor-patient ${selectedId === appointment.id ? 'selected' : ''}`} key={appointment.id} onClick={() => setSelectedId(appointment.id)}>
-                <span className="queue-position"><CalendarDays size={13} /></span>
-                <span className="patient-avatar">{displayName(patientRecord).split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span>
-                <span><strong>{displayName(patientRecord)}</strong><small>{appointment.token} · {formatDate(appointment.starts_at)} {formatTime(appointment.starts_at)}</small></span>
-                <span className={`status ${appointment.status}`}>{appointment.status.replace('_', ' ')}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="card doctor-queue">
-          <div className="card-header"><div><h2>Patient details</h2><p>{selected?.token || 'Select an appointment'}</p></div></div>
-          {selected ? (
-            <div className="patient-detail">
-              <h3>{displayName(relation(selected, 'patients'))}</h3>
-              <p>{formatDate(selected.starts_at)} · {formatTime(selected.starts_at)}</p>
-              <div><span>Diagnosis</span><p>{selected.diagnosis || 'Not recorded'}</p></div>
-              <div><span>Prescription</span><p>{selected.prescription || 'Not recorded'}</p></div>
-              {selected.follow_up_at && <div><span>Follow-up</span><p>{formatDate(selected.follow_up_at)}</p></div>}
-            </div>
-          ) : <p className="empty-state">Your assigned appointments appear here.</p>}
-        </div>
-      </section>
-      {consultationOpen && selected && (
-        <Modal title={`Consultation · ${selected.token}`} onClose={() => setConsultationOpen(false)}>
-          <form className="consultation-form" onSubmit={saveConsultation}>
-            <label>Diagnosis<input name="diagnosis" placeholder="Enter diagnosis" defaultValue={selected.diagnosis || ''} required /></label>
-            <label>Prescription<textarea name="prescription" placeholder="Medicine, dosage and instructions" defaultValue={selected.prescription || ''} /></label>
-            <label>Follow-up date<input name="follow_up_at" type="date" min={nigeriaDate()} defaultValue={selected.follow_up_at ? nigeriaDate(new Date(selected.follow_up_at)) : ''} /></label>
-            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setConsultationOpen(false)}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save consultation'}</button></div>
-          </form>
-        </Modal>
-      )}
     </div>
   )
 }
